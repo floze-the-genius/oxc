@@ -99,10 +99,7 @@ pub struct MinifierState<'a> {
     /// Private member usage for classes
     pub class_symbols_stack: ClassSymbolsStack<'a>,
 
-    /// Program-wide, monotone per-symbol facts. See
-    /// [`SymbolFact`](crate::symbol_facts::SymbolFact) for each bit and its
-    /// consumer, and [`PersistentSymbolFacts`] for the lifecycle contract
-    /// every fact obeys.
+    /// Program-wide, monotone member-write effects.
     pub symbol_facts: PersistentSymbolFacts,
 
     /// One frame per enclosing function body (program root at the bottom).
@@ -168,11 +165,11 @@ impl<'a> MinifierState<'a> {
     /// Whether `Normalize`'s member-write scan should seed `symbol_facts`,
     /// i.e. whether any consumer is live in this configuration. In full
     /// minify the default-mode write-only property drop reads
-    /// `MEMBER_WRITE_HAZARD` and the shared drop predicate reads
-    /// `PROTO_WRITTEN`. In DCE mode the default path is disabled and only the
-    /// `property_write_side_effects: false` opt-in drop runs (reading
-    /// `PROTO_WRITTEN`), so with the knob left on nothing reads the facts and
-    /// seeding is skipped.
+    /// hazardous-member state and the shared drop predicate reads possible
+    /// prototype mutation. In DCE mode the default path is disabled and only
+    /// the `property_write_side_effects: false` opt-in drop reads the prototype
+    /// state, so with the knob left on nothing reads the effects and seeding is
+    /// skipped.
     pub fn seeds_symbol_facts(&self) -> bool {
         !self.dce || !self.options.treeshake.property_write_side_effects
     }
