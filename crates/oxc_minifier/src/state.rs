@@ -70,8 +70,10 @@ pub struct MinifierState<'a> {
     /// reachability data indexed by semantic symbols.
     pub(crate) symbols: SymbolState<'a>,
 
-    /// Private member usage for classes
-    pub class_symbols_stack: ClassSymbolsStack<'a>,
+    /// Private-name usage scoped by nested classes. This tracks `#name`
+    /// strings, not semantic `SymbolId`s, so it deliberately stays outside
+    /// `SymbolState`.
+    pub private_member_usage: PrivateMemberUsageStack<'a>,
 
     /// One frame per enclosing function body (program root at the bottom).
     /// `(body_scope, body_unsafe)`. While `body_unsafe` is false, the next
@@ -114,7 +116,7 @@ impl<'a> MinifierState<'a> {
             options,
             dce,
             symbols,
-            class_symbols_stack: ClassSymbolsStack::new(),
+            private_member_usage: PrivateMemberUsageStack::new(),
             body_unsafe_stack: NonEmptyStack::new((scoping.root_scope_id(), false)),
             mutated: false,
             dirty: PassDirty::new(scoping.references_len(), allocator),
@@ -147,43 +149,39 @@ impl<'a> MinifierState<'a> {
     }
 }
 
-/// Stack to track class symbol information
-pub struct ClassSymbolsStack<'a> {
+/// Private member names used in each currently enclosing class.
+pub struct PrivateMemberUsageStack<'a> {
     stack: NonEmptyStack<FxHashSet<Str<'a>>>,
 }
 
-impl<'a> ClassSymbolsStack<'a> {
+impl<'a> PrivateMemberUsageStack<'a> {
     pub fn new() -> Self {
         Self { stack: NonEmptyStack::new(FxHashSet::default()) }
     }
 
-    /// Check if the stack is exhausted
-    pub fn is_exhausted(&self) -> bool {
+    /// Whether all class scopes have been exited.
+    pub fn is_at_root(&self) -> bool {
         self.stack.is_exhausted()
     }
 
-    /// Enter a new class scope
-    pub fn push_class_scope(&mut self) {
+    pub fn enter_class(&mut self) {
         self.stack.push(FxHashSet::default());
     }
 
-    /// Exit the current class scope
-    pub fn pop_class_scope(&mut self, declared_private_symbols: impl Iterator<Item = Str<'a>>) {
-        let mut used_private_symbols = self.stack.pop();
-        declared_private_symbols.for_each(|name| {
-            used_private_symbols.remove(&name);
+    /// Exit a class and propagate uses of names declared by an outer class.
+    pub fn exit_class(&mut self, declared_private_members: impl Iterator<Item = Str<'a>>) {
+        let mut used_private_members = self.stack.pop();
+        declared_private_members.for_each(|name| {
+            used_private_members.remove(&name);
         });
-        // if the symbol was not declared in this class, that is declared in the class outside the current class
-        self.stack.last_mut().extend(used_private_symbols);
+        self.stack.last_mut().extend(used_private_members);
     }
 
-    /// Add a private member to the current class scope
-    pub fn push_private_member_to_current_class(&mut self, name: Str<'a>) {
+    pub fn record_use(&mut self, name: Str<'a>) {
         self.stack.last_mut().insert(name);
     }
 
-    /// Check if a private member is used in the current class scope
-    pub fn is_private_member_used_in_current_class(&self, name: &Str<'a>) -> bool {
+    pub fn is_used(&self, name: &Str<'a>) -> bool {
         self.stack.last().contains(name)
     }
 }
