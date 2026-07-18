@@ -496,10 +496,17 @@ impl<'a> PeepholeOptimizations {
             return;
         }
         let Some(symbol_id) = id.and_then(|id| id.symbol_id.get()) else { return };
-        // Redeclarations are span-only in semantic and create no references,
-        // so the read-only-reference check below cannot see them. A different
-        // declaration of the same symbol may be impure and win at runtime.
-        if !ctx.scoping().symbol_redeclarations(symbol_id).is_empty() {
+        let binding_scope_id = ctx.scoping().symbol_scope_id(symbol_id);
+        let binding_scope_flags = ctx.scoping().scope_flags(binding_scope_id);
+        // These bindings can be replaced without producing a resolved write
+        // reference: redeclarations are span-only in semantic, direct eval can
+        // assign through the scope chain, and Script globals alias properties
+        // of the global object. A different function may therefore win at
+        // runtime even when this declaration is pure.
+        if !ctx.scoping().symbol_redeclarations(symbol_id).is_empty()
+            || binding_scope_flags.contains_direct_eval()
+            || (ctx.source_type().is_script() && binding_scope_id == ctx.scoping().root_scope_id())
+        {
             ctx.state.pure_functions.remove(&symbol_id);
             return;
         }
