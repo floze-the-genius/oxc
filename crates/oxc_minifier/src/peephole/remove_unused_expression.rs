@@ -664,7 +664,10 @@ impl<'a> PeepholeOptimizations {
                     && let Some(symbol_id) =
                         ctx.scoping().get_reference(id.reference_id()).symbol_id()
                 {
-                    ctx.state.pure_functions.contains_key(&symbol_id)
+                    ctx.state
+                        .pure_functions
+                        .get(&symbol_id)
+                        .is_some_and(|summary| summary.is_side_effect_free())
                 } else {
                     false
                 })

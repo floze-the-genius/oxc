@@ -1,4 +1,3 @@
-use oxc_ecmascript::constant_evaluation::ConstantValue;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use oxc_allocator::{Allocator, BitSet};
@@ -12,6 +11,28 @@ use crate::{
     CompressOptions, symbol_facts::PersistentSymbolFacts, symbol_liveness::SymbolLiveness,
     symbol_value::SymbolValues,
 };
+
+/// What the minifier has proved about calls to a locally declared function.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum FunctionSummary {
+    /// No reusable call-site proof is available.
+    #[default]
+    Unknown,
+    /// Calling the function has no side effects, but its result is unknown.
+    SideEffectFree,
+    /// Calling the function has no side effects and returns `undefined`.
+    SideEffectFreeReturnsUndefined,
+}
+
+impl FunctionSummary {
+    pub fn is_side_effect_free(self) -> bool {
+        matches!(self, Self::SideEffectFree | Self::SideEffectFreeReturnsUndefined)
+    }
+
+    pub fn returns_undefined(self) -> bool {
+        self == Self::SideEffectFreeReturnsUndefined
+    }
+}
 
 /// Dirty data accumulated by the `replace_*` / `drop_*` helper calls between
 /// two consumption points. Live from `MinifierState::new` so the pre-loop
@@ -70,8 +91,8 @@ pub struct MinifierState<'a> {
     /// out. See the `if ctx.state.dce` branch in `peephole/mod.rs`.
     pub dce: bool,
 
-    /// The return value of function declarations that are pure
-    pub pure_functions: FxHashMap<SymbolId, Option<ConstantValue<'a>>>,
+    /// Reusable call-site proofs for locally declared functions.
+    pub pure_functions: FxHashMap<SymbolId, FunctionSummary>,
 
     pub symbol_values: SymbolValues<'a>,
 
